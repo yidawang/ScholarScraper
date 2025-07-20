@@ -5,18 +5,39 @@ from datetime import datetime
 import random
 import re
 import os
+from dotenv import load_dotenv
 
-# Default URL
-DEFAULT_URL = "a google scholar profile page url" #FIXME
+# Load environment variables from .env file
+load_dotenv()
+
+def get_env_var(var_name, default=None, required=True):
+    """Get environment variable with optional default and validation"""
+    value = os.getenv(var_name, default)
+    if required and not value:
+        raise ValueError(f"Required environment variable {var_name} is not set. Please check your .env file.")
+    return value
+
+def get_delay_settings():
+    """Get delay settings from environment variables with defaults"""
+    return {
+        'base_min': float(get_env_var('DELAY_BASE_MIN', '5', required=False)),
+        'base_max': float(get_env_var('DELAY_BASE_MAX', '10', required=False)),
+        'break_min': float(get_env_var('DELAY_BREAK_MIN', '20', required=False)),
+        'break_max': float(get_env_var('DELAY_BREAK_MAX', '40', required=False)),
+        'session_papers_min': int(get_env_var('SESSION_PAPERS_MIN', '15', required=False)),
+        'session_papers_max': int(get_env_var('SESSION_PAPERS_MAX', '25', required=False))
+    }
 
 def human_like_delay():
     """Add a more human-like delay between requests"""
+    delay_settings = get_delay_settings()
+    
     # More natural typing/reading pattern - sometimes quick, sometimes taking a break
-    base_delay = random.uniform(5, 10)  # Base delay between 5-10 seconds
+    base_delay = random.uniform(delay_settings['base_min'], delay_settings['base_max'])
     
     # Occasionally add a longer "coffee break" delay
     if random.random() < 0.1:  # 10% chance of a longer delay
-        base_delay += random.uniform(20, 40)
+        base_delay += random.uniform(delay_settings['break_min'], delay_settings['break_max'])
         
     return base_delay
 
@@ -102,7 +123,8 @@ def scrape_scholar_profile(url):
         print("\nRetrieving publications...")
 
         # Limit papers per session to avoid detection
-        max_papers_per_session = random.randint(15, 25)
+        delay_settings = get_delay_settings()
+        max_papers_per_session = random.randint(delay_settings['session_papers_min'], delay_settings['session_papers_max'])
         papers_this_session = 0
         
         for idx, pub in enumerate(author['publications'], 1):
@@ -205,9 +227,9 @@ def send_metrics_email(recipient_email, total_papers, total_citations, h_index, 
     from email.mime.multipart import MIMEMultipart
     from datetime import datetime
     
-    # Email settings - replace with your details
-    sender_email = "xxx@gmail.com"  # Replace with your Gmail FIXME
-    sender_password = "abcd efgh ijkl mnop"   # Replace with your app password FIXME
+    # Email settings from environment variables
+    sender_email = get_env_var('GMAIL_SENDER')
+    sender_password = get_env_var('GMAIL_APP_PASSWORD')
     
     # Create message
     msg = MIMEMultipart()
@@ -254,7 +276,8 @@ def main():
     print("Google Scholar Citation Scraper")
     print("------------------------------")
     
-    url = DEFAULT_URL
+    # Load configuration from environment variables
+    url = get_env_var('SCHOLAR_PROFILE_URL')
     
     print("\nStarting search...")
     print(f"Using URL: {url}")
@@ -329,7 +352,7 @@ def main():
         print(f"i10-index: {i10_index}")
         
         # Send email summary
-        recipient_email = "xxx@gmail.com"   #FIXME
+        recipient_email = get_env_var('RECIPIENT_EMAIL')
         if recipient_email:
             send_metrics_email(
                 recipient_email=recipient_email,

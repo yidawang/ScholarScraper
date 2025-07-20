@@ -5,6 +5,18 @@ from googleapiclient.discovery import build
 import pandas as pd
 import os.path
 import pickle
+import os
+from dotenv import load_dotenv
+
+# Load environment variables from .env file
+load_dotenv()
+
+def get_env_var(var_name, default=None, required=True):
+    """Get environment variable with optional default and validation"""
+    value = os.getenv(var_name, default)
+    if required and not value:
+        raise ValueError(f"Required environment variable {var_name} is not set. Please check your .env file.")
+    return value
 
 # Scopes required for Google Sheets API
 SCOPES = ['https://www.googleapis.com/auth/spreadsheets']
@@ -142,15 +154,12 @@ def main():
     Main function to run the script
     """
     try:
-        
-        # Get the Excel filename
-        excel_filename = "your_local_spreadsheet.xlsx" # FIXME
-        
-        # Google Spreadsheet ID - Replace with your spreadsheet ID
-        SPREADSHEET_ID = 'your_spreadsheet_id_here'  # FIXME
+        # Load configuration from environment variables
+        excel_filename = get_env_var('EXCEL_FILENAME')
+        spreadsheet_id = get_env_var('GOOGLE_SPREADSHEET_ID')
         
         # Update Google Spreadsheet
-        update_google_sheet(SPREADSHEET_ID, excel_filename)
+        update_google_sheet(spreadsheet_id, excel_filename)
         
     except Exception as e:
         print(f"Error in main execution: {str(e)}")
