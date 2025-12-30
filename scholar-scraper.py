@@ -64,21 +64,32 @@ def calculate_metrics(citations_list):
     
     return h_index, i10_index
 
-def load_existing_data(filename):
+def load_existing_data(filename, year):
     """
     Load existing data from file if it exists
-    Returns tuple of (papers_df, metrics_df)
+    Returns tuple of (papers_df, metrics_df) for specified year
+    
+    Parameters:
+    filename (str): Path to the Excel file
+    year (int): Year to load data for
     """
+    citation_sheet = f'Citation Data {year}'
+    metrics_sheet = f'Metrics History {year}'
+    
     try:
         if os.path.exists(filename):
-            # Read main papers data
-            papers_df = pd.read_excel(filename, sheet_name=0)
-            if papers_df.index.name != 'Title' and 'Title' in papers_df.columns:
-                papers_df.set_index('Title', inplace=True)
-            
-            # Try to read metrics history
+            # Try to read year-specific citation data
             try:
-                metrics_df = pd.read_excel(filename, sheet_name='Metrics History')
+                papers_df = pd.read_excel(filename, sheet_name=citation_sheet)
+                if papers_df.index.name != 'Title' and 'Title' in papers_df.columns:
+                    papers_df.set_index('Title', inplace=True)
+            except:
+                # Sheet for this year doesn't exist yet
+                papers_df = None
+            
+            # Try to read year-specific metrics history
+            try:
+                metrics_df = pd.read_excel(filename, sheet_name=metrics_sheet)
             except:
                 metrics_df = None
                 
@@ -292,14 +303,15 @@ def main():
     
     if paper_dict is not None and author_name is not None:
         current_date = datetime.now().strftime('%Y-%m-%d')
+        current_year = datetime.now().year
         citation_col = f'citations_{current_date}'
         
         # Prepare filename
         safe_author_name = re.sub(r'[<>:"/\\|?* ]', '_', author_name)
         output_filename = f'scholar_citations_{safe_author_name}.xlsx'
         
-        # Load existing data
-        existing_papers_df, existing_metrics_df = load_existing_data(output_filename)
+        # Load existing data for current year
+        existing_papers_df, existing_metrics_df = load_existing_data(output_filename, current_year)
         
         # Merge existing and new citation data
         papers_df = merge_citation_data(existing_papers_df, paper_dict, current_date)
@@ -337,12 +349,23 @@ def main():
         # Reset index to Original_Title before saving
         papers_df.index = papers_df['Original_Title']
         papers_df = papers_df.drop('Original_Title', axis=1)
-        papers_df.index.name = 'Title' # Ensure the index name is 'Title'
+        papers_df.index.name = 'Title'
         
-        # Save both sheets to Excel
-        with pd.ExcelWriter(output_filename, engine='openpyxl') as writer:
-            papers_df.to_excel(writer, sheet_name='Citation Data')
-            metrics_df.to_excel(writer, sheet_name='Metrics History', index=False)
+        # Prepare year-based sheet names
+        citation_sheet = f'Citation Data {current_year}'
+        metrics_sheet = f'Metrics History {current_year}'
+        
+        # Save to Excel with year-based sheets
+        if os.path.exists(output_filename):
+            # Append to existing file
+            with pd.ExcelWriter(output_filename, engine='openpyxl', mode='a', if_sheet_exists='replace') as writer:
+                papers_df.to_excel(writer, sheet_name=citation_sheet)
+                metrics_df.to_excel(writer, sheet_name=metrics_sheet, index=False)
+        else:
+            # Create new file
+            with pd.ExcelWriter(output_filename, engine='openpyxl') as writer:
+                papers_df.to_excel(writer, sheet_name=citation_sheet)
+                metrics_df.to_excel(writer, sheet_name=metrics_sheet, index=False)
         
         # Print summary
         print(f"\nTotal papers: {len(papers_df)}")
