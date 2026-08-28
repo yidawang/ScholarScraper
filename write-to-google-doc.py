@@ -1,10 +1,7 @@
-from google.oauth2.credentials import Credentials
-from google_auth_oauthlib.flow import InstalledAppFlow
-from google.auth.transport.requests import Request
+from google.oauth2 import service_account
 from googleapiclient.discovery import build
 import pandas as pd
 import os.path
-import pickle
 import os
 from dotenv import load_dotenv
 
@@ -23,26 +20,24 @@ SCOPES = ['https://www.googleapis.com/auth/spreadsheets']
 
 def get_google_auth():
     """
-    Handle Google Sheets authentication
+    Handle Google Sheets authentication using a service account key.
+
+    Unlike the interactive OAuth flow, this needs no browser and no cached
+    token, so it runs unattended from cron indefinitely.
     Returns credentials object
     """
-    creds = None
-    if os.path.exists('token.pickle'):
-        with open('token.pickle', 'rb') as token:
-            creds = pickle.load(token)
-    
-    if not creds or not creds.valid:
-        if creds and creds.expired and creds.refresh_token:
-            creds.refresh(Request())
-        else:
-            flow = InstalledAppFlow.from_client_secrets_file(
-                'credentials.json', SCOPES)
-            creds = flow.run_local_server(port=0)
-        
-        with open('token.pickle', 'wb') as token:
-            pickle.dump(creds, token)
-    
-    return creds
+    key_file = get_env_var('GOOGLE_SERVICE_ACCOUNT_FILE',
+                           'service-account.json', required=False)
+
+    if not os.path.exists(key_file):
+        raise FileNotFoundError(
+            f"Service account key '{key_file}' not found. Download the JSON key from "
+            f"the Google Cloud Console, and share the spreadsheet with the key's "
+            f"client_email address as an Editor."
+        )
+
+    return service_account.Credentials.from_service_account_file(
+        key_file, scopes=SCOPES)
 
 def get_excel_sheet_names(excel_file):
     """

@@ -5,10 +5,16 @@ from datetime import datetime
 import random
 import re
 import os
+import glob
+import shutil
 from dotenv import load_dotenv
 
 # Load environment variables from .env file
 load_dotenv()
+
+# Daily snapshots of the workbook, taken before it is rewritten.
+BACKUP_DIR = 'backups'
+BACKUP_RETENTION = 30
 
 def get_env_var(var_name, default=None, required=True):
     """Get environment variable with optional default and validation"""
@@ -63,6 +69,75 @@ def calculate_metrics(citations_list):
     i10_index = sum(1 for citation_count in sorted_citations if citation_count >= 10)
     
     return h_index, i10_index
+
+def resolve_output_filename(author_name=None):
+    """
+    Single source of truth for the workbook path.
+
+    EXCEL_FILENAME is authoritative so that this script and write-to-google-doc.py
+    can never disagree about which file to use. Only when it is unset do we fall
+    back to deriving the name from the author, which is fragile: if the display
+    name on the Scholar profile ever changes, the derived name changes with it and
+    the run silently starts a fresh history.
+    """
+    configured = get_env_var('EXCEL_FILENAME', required=False)
+    if configured:
+        return configured
+
+    if author_name is None:
+        return None
+
+    safe_author_name = re.sub(r'[<>:"/\\|?* ]', '_', author_name)
+    return f'scholar_citations_{safe_author_name}.xlsx'
+
+
+def ensure_history_present(filename):
+    """
+    Abort if the workbook is missing even though earlier runs prove it should exist.
+
+    Without this guard the scraper would silently restart from zero, and
+    write-to-google-doc.py would then clear the accumulated history off Google
+    Sheets, which is unrecoverable because nothing is ever read back from there.
+    """
+    if os.path.exists(filename):
+        return
+
+    prior = sorted(glob.glob(os.path.join(BACKUP_DIR, '*.xlsx')))
+    if prior:
+        raise SystemExit(
+            f"ERROR: '{filename}' is missing, but {len(prior)} backup(s) exist in "
+            f"'{BACKUP_DIR}/', so this is not a first run.\n"
+            f"Refusing to start a fresh history, which would wipe the accumulated "
+            f"citation data from Google Sheets.\n"
+            f"Restore the newest snapshot and rerun:\n"
+            f"    cp '{prior[-1]}' '{filename}'"
+        )
+
+    print(f"Notice: '{filename}' not found and no backups exist "
+          f"— treating this as a genuine first run.")
+
+
+def backup_workbook(filename):
+    """
+    Snapshot the workbook before it is rewritten, keeping the most recent copies.
+
+    The Google Sheet is a write-only mirror, so this local snapshot is the only
+    way back from a bad run.
+    """
+    if not os.path.exists(filename):
+        return
+
+    os.makedirs(BACKUP_DIR, exist_ok=True)
+    stem = os.path.splitext(os.path.basename(filename))[0]
+    dest = os.path.join(BACKUP_DIR, f"{stem}-{datetime.now().strftime('%Y-%m-%d')}.xlsx")
+    shutil.copy2(filename, dest)
+    print(f"Backed up workbook to {dest}")
+
+    # Names sort chronologically because the stem is constant and the date is ISO.
+    for old in sorted(glob.glob(os.path.join(BACKUP_DIR, '*.xlsx')))[:-BACKUP_RETENTION]:
+        os.remove(old)
+        print(f"Removed old backup {old}")
+
 
 def load_existing_data(filename, year):
     """
@@ -289,7 +364,13 @@ def main():
     
     # Load configuration from environment variables
     url = get_env_var('SCHOLAR_PROFILE_URL')
-    
+
+    # Check for a vanished history before the crawl, which takes many minutes,
+    # rather than discovering it afterwards.
+    configured_filename = resolve_output_filename()
+    if configured_filename:
+        ensure_history_present(configured_filename)
+
     print("\nStarting search...")
     print(f"Using URL: {url}")
 
@@ -307,9 +388,10 @@ def main():
         citation_col = f'citations_{current_date}'
         
         # Prepare filename
-        safe_author_name = re.sub(r'[<>:"/\\|?* ]', '_', author_name)
-        output_filename = f'scholar_citations_{safe_author_name}.xlsx'
-        
+        output_filename = resolve_output_filename(author_name)
+        if not configured_filename:
+            ensure_history_present(output_filename)
+
         # Load existing data for current year
         existing_papers_df, existing_metrics_df = load_existing_data(output_filename, current_year)
         
@@ -355,6 +437,9 @@ def main():
         citation_sheet = f'Citation Data {current_year}'
         metrics_sheet = f'Metrics History {current_year}'
         
+        # Snapshot the previous version before overwriting it
+        backup_workbook(output_filename)
+
         # Save to Excel with year-based sheets
         if os.path.exists(output_filename):
             # Append to existing file

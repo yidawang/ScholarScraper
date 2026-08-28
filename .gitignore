@@ -1,4 +1,8 @@
 credentials.json
+service-account.json
 *.xlsx
 *.pickle
 .*
+logs/
+backups/
+__pycache__/

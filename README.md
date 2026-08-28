@@ -84,27 +84,47 @@ python write-to-google-doc.py
 ```
 
 #### Set up periodic execution:
-Add to your crontab to run daily at 9 AM:
+`run_daily.sh` runs both scripts in order (skipping the upload if the scrape
+fails) and logs to `logs/run-YYYY-MM-DD.log`. Add to your crontab:
 ```bash
-0 9 * * * cd /path/to/ScholarScraper && python scholar-scraper.py && python write-to-google-doc.py
+CRON_TZ=America/Los_Angeles
+0 8 * * * /usr/bin/flock -n /path/to/ScholarScraper/.cron.lock /path/to/ScholarScraper/run_daily.sh
 ```
+`CRON_TZ` keeps it at 8 AM local across DST changes even when the system clock
+is UTC; `flock` prevents overlap if a previous crawl is still running.
 
 ### Google Sheets API Setup
 
 To upload data to Google Sheets, you need to set up the Google Sheets API:
 
+Authentication uses a **service account**, so it needs no browser and no cached
+token — important because the interactive OAuth flow issues refresh tokens that
+expire after 7 days while the consent screen is in "Testing" status, which would
+silently break a daily cron job.
+
 #### 1. Create Google Cloud Project
 1. Go to [Google Cloud Console](https://console.cloud.google.com/)
-2. Create a new project or select existing one
-3. Enable Google Sheets API
-4. Configure OAuth consent screen (may need to refresh browser afterward)
-5. Create credentials (OAuth 2.0 Client ID)
-6. Download the credentials and save as `credentials.json` in the project directory
+2. Create a new project or select an existing one
+3. **APIs & Services → Library** → enable **Google Sheets API**
 
-#### 2. First-time Authentication
-- On first run, the script will open a browser for OAuth authentication
-- This creates a `token.pickle` file for future use
-- For headless servers: run locally first to generate `token.pickle`, then transfer it
+#### 2. Create the service account key
+1. **APIs & Services → Credentials → Create Credentials → Service account**
+2. Give it a name, then **Create and continue** (no roles needed — access is
+   granted by sharing the spreadsheet, not by IAM)
+3. Open the account → **Keys → Add key → Create new key → JSON** → download
+4. Save it as `service-account.json` in the project directory (already
+   gitignored). To use a different path, set `GOOGLE_SERVICE_ACCOUNT_FILE`.
+
+#### 3. Share the spreadsheet with the service account
+The service account has its own empty Drive and cannot see your files unless you
+share them explicitly.
+
+1. Open the JSON key and copy the `client_email` value
+   (`...@<project>.iam.gserviceaccount.com`)
+2. Open your Google Spreadsheet → **Share** → paste that address → give it
+   **Editor** → Share
+
+The key does not expire, so this is a one-time setup.
 
 ### Features
 
@@ -121,3 +141,27 @@ The scraper generates:
 - `scholar_citations_{author_name}.xlsx` with citation data and metrics history
 - Email summary with key metrics
 - Google Sheets upload (if configured)
+- `backups/` — a dated snapshot of the workbook taken before each rewrite
+
+### Data safety
+
+Data flows in one direction only: Scholar → local workbook → Google Sheets. The
+upload **clears** each sheet before writing, and nothing is ever read back from
+Google Sheets, so the local `.xlsx` is the single source of truth.
+
+Two guards protect it:
+
+- **`backups/`** holds a dated copy of the workbook taken immediately before it
+  is overwritten, keeping the last 30. Since the Google Sheet is a write-only
+  mirror, this is the only way back from a bad run. Restore with
+  `cp backups/<newest>.xlsx <workbook>.xlsx`.
+- **Missing-history check.** If the workbook is gone but `backups/` is not empty,
+  the scraper aborts instead of silently starting a fresh history — which would
+  otherwise propagate to Google Sheets and erase the accumulated data. The abort
+  is non-zero, so `run_daily.sh` skips the upload. On a genuine first run (no
+  workbook *and* no backups) it just prints a notice and continues.
+
+`EXCEL_FILENAME` is the single source of truth for the workbook path, shared by
+both scripts. If it is unset, the scraper falls back to deriving the name from
+the Scholar display name — fragile, because a change to that name silently
+starts a new history while the uploader keeps reading the old file.
