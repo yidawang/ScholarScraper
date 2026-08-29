@@ -195,6 +195,10 @@ Two guards protect it:
   is non-zero, so `run_daily.sh` skips the upload. On a genuine first run (no
   workbook *and* no backups) it just prints a notice and continues.
 
+Running twice on the same date is safe: the day's citation column and its
+metrics row are replaced rather than duplicated. (Previously the second run
+died on `columns overlap but no suffix specified`.)
+
 `EXCEL_FILENAME` is the single source of truth for the workbook path, shared by
 both scripts. If it is unset, the scraper falls back to deriving the name from
 the Scholar display name — fragile, because a change to that name silently

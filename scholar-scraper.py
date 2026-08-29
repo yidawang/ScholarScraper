@@ -286,6 +286,11 @@ def merge_citation_data(existing_df, new_citations, current_date):
         new_df.index = new_df.index.map(normalize_title)
         
         # Merge existing and new data
+        # A rerun on the same date collides with the column written earlier, which
+        # pandas rejects outright. Drop the stale one so the fresh figures win.
+        if citation_col in df.columns:
+            df = df.drop(columns=citation_col)
+
         df = df.join(new_df[[citation_col, 'New_Original_Title']], how='outer')
         
         # Update Original_Title for any new entries
@@ -416,7 +421,12 @@ def main():
         })
         
         if existing_metrics_df is not None:
-            metrics_df = pd.concat([existing_metrics_df, current_metrics], ignore_index=True)
+            # Drop any row already recorded for today so a rerun replaces it
+            # rather than appending a second row with the same date.
+            same_day = pd.to_datetime(existing_metrics_df['Date']).dt.strftime(
+                '%Y-%m-%d') == current_date
+            metrics_df = pd.concat(
+                [existing_metrics_df[~same_day], current_metrics], ignore_index=True)
         else:
             metrics_df = current_metrics
             
