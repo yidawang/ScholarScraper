@@ -1,6 +1,6 @@
 ## Google Scholar Scraper
 
-A Python toolkit to automatically scrape Google Scholar profile data and upload results to Google Sheets. Designed to run periodically via crontab for citation tracking over time.
+A Python toolkit to automatically scrape Google Scholar profile data and upload results to Google Sheets. Designed to run daily via a systemd timer for citation tracking over time.
 
 ### Scripts
 
@@ -85,13 +85,47 @@ python write-to-google-doc.py
 
 #### Set up periodic execution:
 `run_daily.sh` runs both scripts in order (skipping the upload if the scrape
-fails) and logs to `logs/run-YYYY-MM-DD.log`. Add to your crontab:
-```bash
-CRON_TZ=America/Los_Angeles
-0 8 * * * /usr/bin/flock -n /path/to/ScholarScraper/.cron.lock /path/to/ScholarScraper/run_daily.sh
+fails) and logs to `logs/run-YYYY-MM-DD.log`. Schedule it with a **systemd user
+timer**, not cron: Debian/Ubuntu's cron ignores `CRON_TZ` and runs every job in
+the system timezone (see LIMITATIONS in `man 5 crontab`), so a local-time
+schedule silently fires at the wrong hour.
+
+`~/.config/systemd/user/scholar-scraper.service`:
+```ini
+[Unit]
+Description=Google Scholar citation crawl and Google Sheets upload
+
+[Service]
+Type=oneshot
+WorkingDirectory=/path/to/ScholarScraper
+ExecStart=/path/to/ScholarScraper/run_daily.sh
+TimeoutStartSec=4h
 ```
-`CRON_TZ` keeps it at 8 AM local across DST changes even when the system clock
-is UTC; `flock` prevents overlap if a previous crawl is still running.
+
+`~/.config/systemd/user/scholar-scraper.timer`:
+```ini
+[Unit]
+Description=Daily Google Scholar crawl at 08:00 America/Los_Angeles
+
+[Timer]
+OnCalendar=*-*-* 08:00:00 America/Los_Angeles
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now scholar-scraper.timer
+systemctl --user list-timers scholar-scraper.timer   # confirm the next elapse
+loginctl enable-linger "$USER"                       # run while logged out
+```
+
+`OnCalendar` honours the inline timezone and follows DST automatically (15:00
+UTC in summer, 16:00 UTC in winter, always 08:00 local). `Persistent=true` runs
+a missed job on the next boot, which cron cannot do. systemd will not start a
+second instance while one is still running, so no `flock` is needed.
 
 ### Google Sheets API Setup
 
@@ -100,7 +134,7 @@ To upload data to Google Sheets, you need to set up the Google Sheets API:
 Authentication uses a **service account**, so it needs no browser and no cached
 token — important because the interactive OAuth flow issues refresh tokens that
 expire after 7 days while the consent screen is in "Testing" status, which would
-silently break a daily cron job.
+silently break the daily scheduled run.
 
 #### 1. Create Google Cloud Project
 1. Go to [Google Cloud Console](https://console.cloud.google.com/)
