@@ -344,6 +344,7 @@ def send_metrics_email(recipient_email, total_papers, total_citations, h_index, 
     
     msg.attach(MIMEText(body, 'plain'))
     
+    server = None
     try:
         # Create SMTP session
         server = smtplib.SMTP('smtp.gmail.com', 587)
@@ -361,7 +362,13 @@ def send_metrics_email(recipient_email, total_papers, total_citations, h_index, 
         print(f"\nError sending email: {str(e)}")
         
     finally:
-        server.quit()
+        # The connection may already be gone; a failed quit must not abort the
+        # run, or the Google Sheets upload is skipped.
+        if server is not None:
+            try:
+                server.quit()
+            except Exception:
+                pass
 
 def main():
     print("Google Scholar Citation Scraper")
