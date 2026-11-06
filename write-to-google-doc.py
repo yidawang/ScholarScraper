@@ -1,3 +1,4 @@
+import sys
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
 import pandas as pd
@@ -158,6 +159,7 @@ def main():
         
     except Exception as e:
         print(f"Error in main execution: {str(e)}")
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()

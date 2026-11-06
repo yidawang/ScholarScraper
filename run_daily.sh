@@ -15,6 +15,17 @@ cd "$REPO_DIR" || exit 1
 # until the (multi-hour) crawl finishes.
 export PYTHONUNBUFFERED=1
 
+# Mail the output of a failed step (everything this run has logged so far).
+notify_failure() {
+    local out
+    out="$(mktemp)"
+    tail -c +"$((run_start + 1))" "$LOG_FILE" >"$out"
+    "$PYTHON" notify_error.py "$1" "$out" || true
+    rm -f "$out"
+}
+
+run_start=$(stat -c %s "$LOG_FILE" 2>/dev/null || echo 0)
+
 {
     echo "=== Run started $(date -Is) ==="
 
@@ -24,9 +35,16 @@ export PYTHONUNBUFFERED=1
 
     if [ "$scraper_status" -eq 0 ]; then
         "$PYTHON" write-to-google-doc.py
-        echo "--- write-to-google-doc.py exited with $? ---"
+        upload_status=$?
+        echo "--- write-to-google-doc.py exited with $upload_status ---"
+        [ "$upload_status" -ne 0 ] && failed_step="write-to-google-doc.py"
     else
         echo "Skipping upload because the scraper failed."
+        failed_step="scholar-scraper.py"
+    fi
+
+    if [ -n "${failed_step:-}" ]; then
+        notify_failure "$failed_step"
     fi
 
     echo "=== Run finished $(date -Is) ==="

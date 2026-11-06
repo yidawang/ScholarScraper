@@ -1,3 +1,4 @@
+import sys
 from scholarly import scholarly
 import pandas as pd
 import time
@@ -208,39 +209,28 @@ def scrape_scholar_profile(url):
         
         print("\nRetrieving publications...")
 
-        # Limit papers per session to avoid detection
-        delay_settings = get_delay_settings()
-        max_papers_per_session = random.randint(delay_settings['session_papers_min'], delay_settings['session_papers_max'])
-        papers_this_session = 0
-        
+        # The profile page already lists a citation count for every paper.
+        # Filling each publication needs one detail-page request apiece, and
+        # those are served a JS verification page instead of data, so use the
+        # counts from the profile and skip the per-paper requests.
         for idx, pub in enumerate(author['publications'], 1):
             try:
-                # Check if we need to take a longer break
-                if papers_this_session >= max_papers_per_session:
-                    long_break = random.uniform(60, 120)  # 1-2 minute break
-                    print(f"Taking a short break... resuming in about {int(long_break)} seconds")
-                    time.sleep(long_break)
-                    papers_this_session = 0
-                
-                # Human-like delay between papers
-                delay = human_like_delay()
-                time.sleep(delay)
-
-                pub_filled = scholarly.fill(pub)
-                citations = pub_filled.get('num_citations', 0)
-                paper_name = pub_filled['bib'].get('title', '').strip()
-                
+                paper_name = pub['bib'].get('title', '').strip()
                 if paper_name:
-                    paper_dict[paper_name] = citations
+                    paper_dict[paper_name] = pub.get('num_citations', 0)
                     print(f"Processed paper {idx}: {paper_name[:50]}...")
-                    papers_this_session += 1
-                
             except Exception as e:
                 print(f"Error processing publication: {str(e)}")
-                # Add an extra delay if there's an error
-                time.sleep(random.uniform(10, 20))
                 continue
-        
+
+        # A blocked or changed Scholar page makes every paper fail while the
+        # profile fetch still succeeds; don't mistake that for real zeros.
+        total_pubs = len(author['publications'])
+        if len(paper_dict) * 2 < total_pubs:
+            raise RuntimeError(
+                f"Only {len(paper_dict)} of {total_pubs} papers were retrieved; "
+                "Google Scholar is probably blocking requests. Nothing was written.")
+
         return paper_dict, author_name
         
     except Exception as e:
@@ -490,6 +480,9 @@ def main():
         else:
             print("\nNo recipient email address found in environment variables")
         print("----------------")
+    else:
+        print("Crawl failed; workbook, email and Sheets upload skipped.")
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()
