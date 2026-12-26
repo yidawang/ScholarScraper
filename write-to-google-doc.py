@@ -94,7 +94,16 @@ def clean_data_for_sheets(df):
     data = [df.columns.values.tolist()] + df.values.tolist()
     
     # Additional cleaning to ensure all values are strings and handle any edge cases
-    return [['' if pd.isna(cell) else str(cell) for cell in row] for row in data]
+    # A column with any blank is read back as float64, so 566 becomes 566.0;
+    # turn whole-number floats back into ints before stringifying.
+    def to_text(cell):
+        if pd.isna(cell):
+            return ''
+        if isinstance(cell, float) and cell.is_integer():
+            return str(int(cell))
+        return str(cell)
+
+    return [[to_text(cell) for cell in row] for row in data]
 
 
 def update_google_sheet(spreadsheet_id, excel_file):
